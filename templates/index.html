@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Strawberry vs Lemon Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1><i class="fas fa-brain"></i> Strawberry vs Lemon Detector</h1>
+            <p>Upload an image to identify whether it contains a strawberry or a lemon</p>
+        </header>
+
+        <main class="main-content">
+            <div class="upload-section">
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-content">
+                        <i class="fas fa-cloud-upload-alt upload-icon"></i>
+                        <h3>Drop your image here</h3>
+                        <p>or click to browse</p>
+                        <input type="file" id="fileInput" accept="image/*" hidden>
+                        <button class="browse-btn" onclick="document.getElementById('fileInput').click()">
+                            <i class="fas fa-folder-open"></i> Browse Files
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="image-preview" id="imagePreview" style="display: none;">
+                    <img id="previewImg" src="" alt="Preview">
+                    <button class="remove-btn" onclick="removeImage()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="action-section">
+                <button class="predict-btn" id="predictBtn" onclick="predictImage()" disabled>
+                    <i class="fas fa-search"></i> Predict Image
+                </button>
+            </div>
+
+            <div class="result-section" id="resultSection" style="display: none;">
+                <div class="result-card">
+                    <div class="result-header">
+                        <i class="fas fa-chart-line"></i>
+                        <h3>Prediction Result</h3>
+                    </div>
+                    <div class="result-content">
+                        <div class="prediction-info">
+                            <div class="prediction-label" id="predictionLabel"></div>
+                            <div class="confidence-bar">
+                                <div class="confidence-fill" id="confidenceFill"></div>
+                            </div>
+                            <div class="confidence-text" id="confidenceText"></div>
+                        </div>
+                        <div class="result-message" id="resultMessage"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="loading-section" id="loadingSection" style="display: none;">
+                <div class="loading-spinner">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <p>Analyzing your image...</p>
+                </div>
+            </div>
+
+            <div class="error-section" id="errorSection" style="display: none;">
+                <div class="error-card">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <p id="errorMessage"></p>
+                </div>
+            </div>
+        </main>
+
+        <footer class="footer">
+            <p>&copy; 2024 Object Detection App. Built with Flask and PyTorch.</p>
+        </footer>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const uploadArea = document.getElementById('uploadArea');
+        const imagePreview = document.getElementById('imagePreview');
+        const previewImg = document.getElementById('previewImg');
+        const predictBtn = document.getElementById('predictBtn');
+        const resultSection = document.getElementById('resultSection');
+        const loadingSection = document.getElementById('loadingSection');
+        const errorSection = document.getElementById('errorSection');
+        let selectedFile = null; // holds the currently chosen image (browse or drag-drop)
+
+        // File input change handler
+        fileInput.addEventListener('change', handleFileSelect);
+
+        // Drag and drop handlers
+        uploadArea.addEventListener('dragover', handleDragOver);
+        uploadArea.addEventListener('dragleave', handleDragLeave);
+        uploadArea.addEventListener('drop', handleDrop);
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                displayImage(file);
+            }
+        }
+
+        function handleDragOver(event) {
+            event.preventDefault();
+            uploadArea.classList.add('drag-over');
+        }
+
+        function handleDragLeave(event) {
+            event.preventDefault();
+            uploadArea.classList.remove('drag-over');
+        }
+
+        function handleDrop(event) {
+            event.preventDefault();
+            uploadArea.classList.remove('drag-over');
+            
+            const files = event.dataTransfer.files;
+            if (files.length > 0) {
+                const file = files[0];
+                if (file.type.startsWith('image/')) {
+                    // store the dropped file and show preview
+                    displayImage(file);
+                } else {
+                    showError('Please select a valid image file.');
+                }
+            }
+        }
+
+        function displayImage(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                previewImg.src = e.target.result;
+                uploadArea.style.display = 'none';
+                imagePreview.style.display = 'block';
+                predictBtn.disabled = false;
+                hideResults();
+            };
+            reader.readAsDataURL(file);
+            // persist the actual File object so Predict works for drag-drop too
+            selectedFile = file;
+        }
+
+        function removeImage() {
+            uploadArea.style.display = 'block';
+            imagePreview.style.display = 'none';
+            predictBtn.disabled = true;
+            fileInput.value = '';
+            selectedFile = null;
+            hideResults();
+        }
+
+        function predictImage() {
+            const file = selectedFile || fileInput.files[0];
+            if (!file) {
+                showError('Please select an image first.');
+                return;
+            }
+
+            showLoading();
+            hideResults();
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            fetch('/predict', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                hideLoading();
+                if (data.success) {
+                    showResult(data);
+                } else {
+                    showError(data.error || 'Prediction failed.');
+                }
+            })
+            .catch(error => {
+                hideLoading();
+                showError('An error occurred while processing your request.');
+                console.error('Error:', error);
+            });
+        }
+
+        function showResult(data) {
+            const predictionLabel = document.getElementById('predictionLabel');
+            const confidenceFill = document.getElementById('confidenceFill');
+            const confidenceText = document.getElementById('confidenceText');
+            const resultMessage = document.getElementById('resultMessage');
+
+            // Set prediction
+            predictionLabel.textContent = data.prediction.charAt(0).toUpperCase() + data.prediction.slice(1);
+            predictionLabel.className = `prediction-label ${data.prediction}`;
+
+            // Set confidence
+            const confidence = data.confidence;
+            confidenceFill.style.width = `${confidence}%`;
+            confidenceText.textContent = `${confidence}% confidence`;
+
+            // Set message
+            resultMessage.textContent = data.message;
+
+            resultSection.style.display = 'block';
+        }
+
+        function showLoading() {
+            loadingSection.style.display = 'block';
+        }
+
+        function hideLoading() {
+            loadingSection.style.display = 'none';
+        }
+
+        function showError(message) {
+            const errorMessage = document.getElementById('errorMessage');
+            errorMessage.textContent = message;
+            errorSection.style.display = 'block';
+        }
+
+        function hideResults() {
+            resultSection.style.display = 'none';
+            errorSection.style.display = 'none';
+        }
+    </script>
+</body>
+</html>
